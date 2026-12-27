@@ -1,4 +1,5 @@
 import os
+import uuid
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
@@ -15,9 +16,11 @@ def get_llm():
 def format_docs(docs):
     return "\n\n".join([doc.page_content for doc in docs])
 
-def build_rag_chain(transcript:str):
+def build_rag_chain(transcript: str, collection_name: str | None = None):
+    if collection_name is None:
+        collection_name = f"video_{uuid.uuid4().hex[:12]}"
 
-    vector_store = build_vector_store(transcript)
+    vector_store = build_vector_store(transcript, collection_name=collection_name)
 
     retriever = get_retriever(vector_store, k = 4)
 
@@ -55,9 +58,13 @@ Context from meeting transcript:
     return rag_chain
 
 
-def load_rag_chain():
-    vector_store = load_vector_store()
-    retriver = get_retriever()
+def load_rag_chain(collection_name: str | None = None):
+    vector_store = (
+        load_vector_store(collection_name=collection_name)
+        if collection_name
+        else load_vector_store()
+    )
+    retriver = get_retriever(vector_store, k=4)
 
     llm = get_llm()
     prompt = ChatPromptTemplate.from_messages([
