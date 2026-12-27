@@ -13,6 +13,18 @@ Turn a YouTube video or a local recording into a title, summary, action items, k
 - **Three ways to use it:** command line, REST API (FastAPI) and web UI (Streamlit)
 - **Rate-limit handling:** retries with an increasing wait on `429` errors
 
+## 🏗️ How it works
+
+```mermaid
+flowchart TD
+    A[YouTube URL or local file] --> B[Audio processing and chunking]
+    B --> C[Transcription]
+    C --> D[Title and summary]
+    C --> E[Action items, decisions, questions]
+    C --> F[RAG chain and vector store]
+    F --> G[Chat with the video]
+```
+
 ## 📁 Project structure
 
 ```
