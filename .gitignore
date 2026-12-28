@@ -1,2 +1,7 @@
 .venv/
 .env
+__pycache__/
+uploads/
+downloades/
+vector_db/
+*.wav
