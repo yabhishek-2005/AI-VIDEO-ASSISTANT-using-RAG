@@ -1,170 +1,126 @@
-# 🎬 AI Video Assistant
+# AI Video Assistant
 
-Turn a YouTube video or a local recording into a title, summary, action items, key decisions and open questions, then chat with its content using Retrieval-Augmented Generation (RAG).
+Turn a YouTube video or local audio/video file into a transcript, title,
+summary, action items, key decisions and open questions. Ask questions about
+the transcript using Retrieval-Augmented Generation (RAG).
 
-## ✨ Features
+## Features
 
-- **Two input types:** YouTube URL or local audio/video file
-- **Two language options:** English and Hinglish
-- **Transcription** of the audio, processed in chunks
-- **Auto-generated title and summary**
-- **Extraction** of action items, key decisions and open questions
-- **Chat with the video** through a RAG pipeline
-- **Three ways to use it:** command line, REST API (FastAPI) and web UI (Streamlit)
-- **Rate-limit handling:** retries with an increasing wait on `429` errors
+- YouTube URL and local audio/video input
+- English transcription using local Whisper
+- Hinglish speech-to-text translation using Sarvam
+- Audio normalisation and chunked transcription
+- LLM-generated title and Map-Reduce summary
+- Extraction of action items, decisions and open questions
+- ChromaDB vector store with semantic retrieval
+- Chat with the transcript using a Groq-hosted model
+- Streamlit frontend, CLI and optional FastAPI backend
+- Temporary audio chunk cleanup and basic retry handling
 
-## 🏗️ How it works
+## Project structure
 
-```mermaid
-flowchart TD
-    A[YouTube URL or local file] --> B[Audio processing and chunking]
-    B --> C[Transcription]
-    C --> D[Title and summary]
-    C --> E[Action items, decisions, questions]
-    C --> F[RAG chain and vector store]
-    F --> G[Chat with the video]
-```
-
-## 📁 Project structure
-
-```
+```text
 AI-Video-Assistant/
 ├── core/
-│   ├── extractor.py        # Action items, key decisions, open questions
-│   ├── rag_engine.py       # Builds the RAG chain and answers questions
-│   ├── summarizer.py       # Title and summary generation
-│   ├── transcriber.py      # Audio chunks to text
-│   └── vector_store.py     # Vector store setup and retrieval
+│   ├── __init__.py
+│   ├── extractor.py
+│   ├── rag_engine.py
+│   ├── summarizer.py
+│   ├── transcriber.py
+│   └── vector_store.py
 ├── utils/
-│   └── audio_processor.py  # Input handling and audio chunking
-├── downloades/             # Downloaded media
-├── uploads/                # Files uploaded by users
-├── vector_db/              # Persisted vector database
-├── main.py                 # Pipeline and command-line entry point
-├── server.py               # FastAPI backend
-├── streamlit_app.py        # Streamlit web UI
-├── app.py
-├── test.py
-├── Requirements.txt
-├── .env                    # API keys (never commit)
-└── .gitignore
+│   ├── __init__.py
+│   └── audio_processor.py
+├── uploads/
+│   └── .gitkeep
+├── vector_db/              # Created automatically; do not commit
+├── .env                    # Local API keys; do not commit
+├── .env.example
+├── .gitignore
+├── app.py                  # Streamlit frontend
+├── main.py                 # Shared pipeline and CLI
+├── requirements.txt
+├── server.py               # Optional FastAPI backend
+└── README.md
 ```
 
-## ⚙️ Setup
+## Prerequisites
 
-### Prerequisites
+- Python 3.10 or 3.11 recommended
+- FFmpeg installed and available on PATH
+- Groq API key
+- Sarvam API key only if using Hinglish transcription
 
-- Python 3.10 or newer
-- [FFmpeg](https://ffmpeg.org/download.html) available on your `PATH`, for audio processing
-- API key(s) for your model provider
+## Installation (Windows PowerShell)
 
-### Installation
-
-```bash
-git clone https://github.com/yabhishek-2005/AI-VIDEO-ASSISTANT-using-RAG.git
-cd AI-VIDEO-ASSISTANT-using-RAG
-
+```powershell
 python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
-
-pip install -r Requirements.txt
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
-### Environment variables
+Create `.env` by copying `.env.example`, then add real API keys.
 
-Create a `.env` file in the project root:
+Do not commit `.env` or share its contents.
 
-```env
-# Replace with the key names your code reads
-YOUR_PROVIDER_API_KEY=your_key_here
+## Run the Streamlit frontend
+
+```powershell
+streamlit run app.py
 ```
 
-## 🚀 Usage
+The Streamlit app runs the shared pipeline directly. The FastAPI server is
+not required for this mode.
 
-### Command line
+## Run the optional FastAPI backend
 
-```bash
+Terminal 1:
+
+```powershell
+uvicorn server:app --reload --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/docs` for interactive API documentation.
+
+## Run the command-line version
+
+```powershell
 python main.py
 ```
 
-```
-Enter YouTube URL or local file path: <url or path>
-Language (english/hinglish): english
-```
+## Important implementation notes
 
-After the results are printed, ask questions about the video. Type `exit`, `quit` or `q` to stop.
+- Whisper runs locally and can be slow on CPU.
+- Sarvam is used only for the Hinglish option in this version.
+- The RAG collection is stored in `vector_db/`.
+- Each newly processed video receives a unique collection name.
+- The FastAPI job dictionary is in memory and is cleared when the server restarts.
+- The current FastAPI server is a development baseline, not a secured public
+  production service.
+- The current RAG retriever uses top-4 similarity search. It does not yet
+  implement hybrid search, reranking, timestamps or conversational memory.
 
-### Web app
+## Troubleshooting
 
-Start the backend and the UI in two terminals:
+**FFmpeg not found**
+Install FFmpeg and add its `bin` directory to the Windows PATH. Restart the
+terminal after changing PATH.
 
-```bash
-# Terminal 1
-uvicorn server:app --port 8000
+**Groq authentication/model error**
+Check `GROQ_API_KEY` and confirm the model configured in `GROQ_MODEL` is
+available to your Groq account.
 
-# Terminal 2
-streamlit run streamlit_app.py
-```
+**Hugging Face model download fails**
+The first embedding-model use downloads the model. Ensure internet access is
+available. Later runs normally reuse the local cache.
 
-- Web UI: `http://localhost:8501`
-- API docs: `http://localhost:8000/docs`
+**Whisper is slow**
+Try a smaller model by setting `WHISPER_MODEL=tiny` or `base` in `.env`.
+Accuracy may decrease.
 
-To point the UI at a different backend, set the `API_URL` environment variable.
+**Sarvam transcription fails**
+Check `SARVAM_API_KEY`, account quota and the current Sarvam API model name.
 
-## 🔌 API reference
-
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| GET | `/health` | Health check |
-| POST | `/process/url` | Process a YouTube URL |
-| POST | `/process/file` | Process an uploaded file |
-| GET | `/jobs/{job_id}` | Job status and results |
-| POST | `/jobs/{job_id}/chat` | Ask a question about the video |
-
-Supported uploads: `mp3`, `mp4`, `wav`, `m4a`, `mov`, `mkv`, `webm`.
-
-### Example
-
-```bash
-# 1. Start a job
-curl -X POST http://localhost:8000/process/url \
-  -H "Content-Type: application/json" \
-  -d '{"url": "https://youtu.be/VIDEO_ID", "language": "english"}'
-
-# 2. Check status: queued, processing, completed or failed
-curl http://localhost:8000/jobs/JOB_ID
-
-# 3. Ask a question
-curl -X POST http://localhost:8000/jobs/JOB_ID/chat \
-  -H "Content-Type: application/json" \
-  -d '{"question": "What were the main decisions?"}'
-```
-
-## 🛠️ Troubleshooting
-
-| Problem | Fix |
-| --- | --- |
-| `429` or rate-limit errors | The pipeline retries automatically. If it still fails, wait or check your quota. |
-| FFmpeg not found | Install FFmpeg and add it to your `PATH`. |
-| UI cannot reach the API | Make sure the backend is running on port 8000. |
-| Job not found | Jobs are held in memory and are lost when the server restarts. Process the video again. |
-
-## ⚠️ Limitations
-
-- The API processes one video at a time.
-- Job results and RAG chains are not saved across server restarts.
-- There is no authentication, so do not expose the API publicly as it is.
-
-## 🗺️ Roadmap
-
-- [ ] Persist jobs in a database
-- [ ] Add authentication
-- [ ] Show step-by-step progress in the UI
-- [ ] Add Docker support
-
-## 🤝 Contributing
-
-Pull requests are welcome. For larger changes, open an issue first.
+**Port already in use**
+Use another port, for example `uvicorn server:app --port 8001`.

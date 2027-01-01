@@ -1,7 +1,18 @@
-.venv/
+# Secrets and local Python environment
 .env
+.venv/
+venv/
 __pycache__/
-uploads/
-downloades/
+*.py[cod]
+
+# Generated media, uploads and local vector database
+downloads/
+uploads/*
+!uploads/.gitkeep
 vector_db/
-*.wav
+
+# Logs and editor/OS files
+*.log
+.DS_Store
+.vscode/
+.idea/

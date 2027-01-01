@@ -1,25 +1,46 @@
-import shutil
-import uuid
+"""
+Optional FastAPI backend.
+
+Run:
+    uvicorn server:app --reload --host 127.0.0.1 --port 8000
+
+Endpoints:
+    GET  /health
+    POST /process/url
+    POST /process/file
+    GET  /jobs/{job_id}
+    POST /jobs/{job_id}/chat
+
+This is a simple single-process development backend. Job state is in memory;
+it is not suitable for public multi-instance production deployment.
+"""
+
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
+import shutil
+import uuid
+
+from dotenv import load_dotenv
+load_dotenv()
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from main import run_pipeline
 from core.rag_engine import ask_question
-from main import run_pipeline  # rename if your pipeline file has another name
 
-app = FastAPI(title="AI Video Assistant API")
+app = FastAPI(title="AI Video Assistant API", version="1.0.0")
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
-ALLOWED_EXT = {".mp3", ".mp4", ".wav", ".m4a", ".mov", ".mkv", ".webm"}
+
+ALLOWED_EXTENSIONS = {".mp3", ".mp4", ".wav", ".m4a", ".mov", ".mkv", ".webm"}
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 
-# One worker: videos are processed one at a time, which helps with rate limits
+# One worker prevents multiple large Whisper jobs from competing for memory.
 executor = ThreadPoolExecutor(max_workers=1)
-jobs: dict[str, dict] = {}  # in memory, so cleared when the server restarts
+jobs: dict[str, dict] = {}
 
 
 class UrlRequest(BaseModel):
@@ -28,38 +49,52 @@ class UrlRequest(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=4000)
 
 
-def run_job(job_id: str, source: str, language: str, file_path: Path | None):
+def _validate_language(language: str) -> str:
+    language = language.lower().strip()
+    if language not in {"english", "hinglish"}:
+        raise HTTPException(422, "language must be 'english' or 'hinglish'.")
+    return language
+
+
+def _run_job(job_id: str, source: str, language: str, uploaded_path: Path | None):
+    """Background worker: process one video and retain the in-memory RAG chain."""
     job = jobs[job_id]
     job["status"] = "processing"
+
     try:
         result = run_pipeline(source, language)
-        job["rag_chain"] = result.pop("rag_chain")  # not JSON serializable
+        job["rag_chain"] = result.pop("rag_chain")
         job["result"] = result
         job["status"] = "completed"
-    except Exception as e:
+    except Exception as exc:
         job["status"] = "failed"
-        job["error"] = str(e)
+        job["error"] = str(exc)
     finally:
-        if file_path:
-            file_path.unlink(missing_ok=True)
+        if uploaded_path is not None:
+            uploaded_path.unlink(missing_ok=True)
 
 
-def create_job(source: str, language: str, file_path: Path | None = None) -> dict:
-    if language not in {"english", "hinglish"}:
-        raise HTTPException(422, "language must be 'english' or 'hinglish'")
+def _create_job(source: str, language: str, uploaded_path: Path | None = None):
+    language = _validate_language(language)
     job_id = uuid.uuid4().hex
-    jobs[job_id] = {"status": "queued", "result": None, "error": None}
-    executor.submit(run_job, job_id, source, language, file_path)
+    jobs[job_id] = {
+        "status": "queued",
+        "result": None,
+        "error": None,
+        "rag_chain": None,
+    }
+    executor.submit(_run_job, job_id, source, language, uploaded_path)
     return {"job_id": job_id, "status": "queued"}
 
 
-def get_job(job_id: str) -> dict:
-    if job_id not in jobs:
-        raise HTTPException(404, "Job not found")
-    return jobs[job_id]
+def _get_job(job_id: str) -> dict:
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "Job not found.")
+    return job
 
 
 @app.get("/health")
@@ -68,40 +103,57 @@ def health():
 
 
 @app.post("/process/url", status_code=202)
-def process_url(req: UrlRequest):
-    parsed = urlparse(req.url.strip())
+def process_url(request: UrlRequest):
+    url = request.url.strip()
+    parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or parsed.hostname not in YOUTUBE_HOSTS:
-        raise HTTPException(422, "Enter a valid YouTube URL")
-    return create_job(req.url.strip(), req.language)
+        raise HTTPException(422, "Enter a valid YouTube URL.")
+    return _create_job(url, request.language)
 
 
 @app.post("/process/file", status_code=202)
-def process_file(file: UploadFile = File(...), language: str = Form("english")):
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_EXT:
-        raise HTTPException(415, f"Unsupported file type: {ext or 'none'}")
-    if language not in {"english", "hinglish"}:
-        raise HTTPException(422, "language must be 'english' or 'hinglish'")
-    path = UPLOAD_DIR / f"{uuid.uuid4().hex}{ext}"
-    with path.open("wb") as out:
-        shutil.copyfileobj(file.file, out)
-    return create_job(str(path), language, path)
+def process_file(
+    file: UploadFile = File(...),
+    language: str = Form("english"),
+):
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(415, f"Unsupported file type: {extension or 'none'}.")
+
+    path = UPLOAD_DIR / f"{uuid.uuid4().hex}{extension}"
+    try:
+        with path.open("wb") as destination:
+            shutil.copyfileobj(file.file, destination)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    finally:
+        file.file.close()
+
+    return _create_job(str(path), language, path)
 
 
 @app.get("/jobs/{job_id}")
 def job_status(job_id: str):
-    job = get_job(job_id)
-    return {k: job[k] for k in ("status", "result", "error")}
+    job = _get_job(job_id)
+    # Never expose the in-memory LangChain object in JSON responses.
+    return {
+        "status": job["status"],
+        "result": job["result"],
+        "error": job["error"],
+    }
 
 
 @app.post("/jobs/{job_id}/chat")
-def chat(job_id: str, req: ChatRequest):
-    job = get_job(job_id)
+def chat(job_id: str, request: ChatRequest):
+    job = _get_job(job_id)
     if job["status"] != "completed":
-        raise HTTPException(409, "The video is not processed yet")
-    if not req.question.strip():
-        raise HTTPException(422, "Question is empty")
+        raise HTTPException(409, "The video has not finished processing.")
+    if not request.question.strip():
+        raise HTTPException(422, "Question cannot be empty.")
+
     try:
-        return {"answer": str(ask_question(job["rag_chain"], req.question))}
-    except Exception as e:
-        raise HTTPException(502, f"Could not answer: {e}")
+        answer = ask_question(job["rag_chain"], request.question)
+        return {"answer": answer}
+    except Exception as exc:
+        raise HTTPException(502, f"Could not answer the question: {exc}")
