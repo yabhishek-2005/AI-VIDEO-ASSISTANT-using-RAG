@@ -7,7 +7,6 @@ At indexing time:
 At question time:
     question -> semantic retrieval -> context formatting -> prompt -> LLM
 
-The public functions retain the interfaces used by main.py and app.py.
 """
 
 import os

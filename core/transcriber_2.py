@@ -12,13 +12,13 @@ The Whisper model is loaded lazily once per Python process, avoiding repeated
 model downloads/initialisation for every audio chunk.
 """
 
-from pathlib import Path
+from pathlib import Path 
 import os
 import time
 
-import requests
-import whisper
-from pydub import AudioSegment
+import requests  ## for sending requests to the API
+import whisper ## for the whisper model
+from pydub import AudioSegment ## for audio processing
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
@@ -26,10 +26,10 @@ SARVAM_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v2.5")
 SARVAM_URL = "https://api.sarvam.ai/speech-to-text-translate"
 
 # The synchronous endpoint accepts up to 30 seconds. 25 seconds leaves margin.
-SARVAM_PIECE_SECONDS = 25
-SARVAM_RETRIES = 3
+SARVAM_PIECE_SECONDS = 25 
+SARVAM_RETRIES = 3 #retries if request fails
 
-_whisper_model = None
+_whisper_model = None #initializing the whisper model
 
 
 def load_whisper_model():
@@ -43,12 +43,12 @@ def load_whisper_model():
 
 def transcribe_chunk_whisper(chunk_path: str) -> str:
     """Transcribe one WAV chunk locally using Whisper."""
-    result = load_whisper_model().transcribe(
+    result = load_whisper_model().transcribe( 
         chunk_path,
         task="transcribe",
         fp16=False,  # CPU-safe; avoids requiring half-precision GPU support.
     )
-    return (result.get("text") or "").strip()
+    return (result.get("text") or "").strip() ## transcribing the audio chunk using whisper
 
 
 def _send_to_sarvam(piece_path: str) -> str:
@@ -69,7 +69,7 @@ def _send_to_sarvam(piece_path: str) -> str:
                     headers=headers,
                     files={"file": (Path(piece_path).name, audio_file, "audio/wav")},
                     data=data,
-                    timeout=120,
+                    timeout=120, ## setting timeout for the request
                 )
 
             if response.status_code == 429 or response.status_code >= 500:

@@ -2,7 +2,7 @@
 ChromaDB vector-store setup.
 
 Transcript chunks are embedded with all-MiniLM-L6-v2 and persisted locally.
-The current baseline uses similarity retrieval with a configurable top-k.
+I am useing similarity retrieval with a configurable top-k.
 """
 
 from pathlib import Path
@@ -12,12 +12,12 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
 
-CHROMA_DIR = "vector_db"
-COLLECTION_NAME = "meeting_transcript"
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+CHROMA_DIR = "vector_db"  # vector database directory
+COLLECTION_NAME = "meeting_transcript"  # name of the collection
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # embedding model
 
 
-def get_embeddings():
+def get_embeddings(): # function to get the embedding model
     """Create the sentence-transformer embedding function on CPU."""
     return HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL,
